@@ -1,0 +1,25 @@
+[project]
+name = "my-ai-proj"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "yair shapira", email = "yair.shapira@verix.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+ "langchain-community>=0.4.2",
+ "langchain-core>=1.8.5",
+ "langchain-text-splitters>=1.2.0",
+ "pymongo",
+ "pypdf>=7.2.0",
+ "python-dotenv>=1.2.4",
+ "sentence-transformers",
+]
+
+[project.scripts]
+my-ai-proj = "my_ai_proj:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
