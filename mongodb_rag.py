@@ -7,8 +7,7 @@ import os
 from langchain_core.documents import Document
 
 
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"   # 384 dims
-DB_NAME, COLL_NAME = "rag", "chunks"
+from config import MODEL_NAME, DB_NAME, COLL_NAME   # shared with the query side (384 dims)
 
 TEXT_EXT = {".txt", ".md", ".csv", ".json", ".sql", ".py", ".log"}
 

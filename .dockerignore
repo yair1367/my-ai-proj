@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.env
+data
+*.db
+*.db-wal
+*.db-shm
+tests
+frontend/node_modules
+frontend/dist
+mongodb_rag.py
+main.py
+src
+README.md

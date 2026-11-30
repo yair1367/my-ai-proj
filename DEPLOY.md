@@ -1,0 +1,115 @@
+# Running and deploying the app
+
+One service: a FastAPI backend (accounts, chat, history) that also serves the built React app.
+
+```
+browser (React)  --/api, cookie session, SSE-->  FastAPI  -->  Gemini (the server's key)
+                                                    |-->  SQLite file  (users, sessions, chat history)
+                                                    |-->  MongoDB Atlas (document vector search only)
+```
+
+## What lives where
+
+| Data | Where |
+|---|---|
+| Accounts (argon2id password hashes), sessions, chat history | local **SQLite** file (`DATABASE_PATH`) |
+| Your documents (embedded chunks) | **Atlas** `rag.chunks` (written by `mongodb_rag.py`) |
+| Gemini API key | **the server's own key** (`GEMINI_API_KEY`); users are never asked for one |
+| Users' database connections | SQLite, **password encrypted** with `SECRET_KEY`; the SQL audit trail is in the same file |
+
+Because every user spends your key, registration should be restricted (`INVITE_CODE`) and each user is capped at `CHAT_LIMIT_PER_HOUR` messages (default 30).
+
+## Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | none | **Required.** Your Gemini API key (`GOOGLE_API_KEY` also works). Without it, chat returns a clear 503 error. |
+| `MONGODB_URI` | none | Atlas connection string (document search). Required for search to work. |
+| `CHAT_LIMIT_PER_HOUR` | `30` | Max chat messages per user per hour (protects your Gemini quota). |
+| `SECRET_KEY` | dev: auto-generated `secret.key` next to the SQLite file | **Set this in production** (a long random string, kept as a secret and never changed). It encrypts saved database passwords; if it changes they must be re-entered. Generate one: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `DB_ALLOWED_HOSTS` | empty | Comma-separated host names / IPs / CIDRs that users may connect to even though they are private (e.g. `10.20.0.0/16,db.internal`). By default only public hosts are allowed. |
+| `SQL_MAX_ROWS` / `SQL_TIMEOUT_SECONDS` | `200` / `30` | Rows returned to the model per query, and the statement timeout. |
+| `APPROVAL_TIMEOUT_SECONDS` | `120` | How long a write waits for the user's Approve/Reject click. |
+| `MAX_CONNECTIONS_PER_USER` | `5` | Saved database connections per user. |
+| `DATABASE_PATH` | `data/app.db` (Docker: `/data/app.db`) | SQLite file. **Must be on a persistent volume in production.** |
+| `COOKIE_SECURE` | `0` (Docker image: `1`) | Send the session cookie over HTTPS only. Keep `1` in production. |
+| `INVITE_CODE` | empty | If set, registration requires this code. Strongly recommended on a public URL. |
+| `HISTORY_TURNS` | `10` | Past exchanges reloaded into the model's context. |
+| `SESSION_DAYS` | `7` | Login lifetime. |
+| `RETRIEVAL_K` / `MIN_SCORE` | `5` / `0.5` | Passages per search / minimum Atlas cosine score. |
+| `ALLOWED_ORIGINS` | empty | Extra allowed browser origins (only for local front-end dev). |
+
+## Run locally
+
+Ingest documents once (separate from the app): `uv run python mongodb_rag.py`, with `MONGODB_URI` set and an Active Atlas Vector Search index named `vector_index` (384 dims, cosine).
+
+**Option A - one process (production-like):**
+```powershell
+cd frontend; npm ci; npm run build; cd ..
+uv run uvicorn server.asgi:app --port 8000
+```
+Open http://localhost:8000 and create an account. Make sure `GEMINI_API_KEY` and `MONGODB_URI` are set in the terminal that starts the server (or in a `.env` file). **Settings** only lets users pick the model id; nobody enters an API key.
+
+**Option B - front-end development with hot reload:**
+```powershell
+$env:ALLOWED_ORIGINS = "http://localhost:5173"
+uv run uvicorn server.asgi:app --port 8000 --reload     # terminal 1
+cd frontend; npm run dev                                 # terminal 2 -> http://localhost:5173
+```
+
+Tests: `uv run pytest`.
+
+## Docker
+
+```powershell
+docker build -t document-chat .
+docker run -p 8000:8000 -v chatdata:/data -e GEMINI_API_KEY="..." -e MONGODB_URI="..." -e INVITE_CODE="choose-a-code" -e COOKIE_SECURE=0 document-chat
+```
+`COOKIE_SECURE=0` is only for trying it on plain `http://localhost`; the image defaults to `1` (HTTPS). The image bakes in the embedding model and uses CPU-only PyTorch.
+> This Dockerfile has not been built in the environment where it was written (no Docker there). Do a first local build before relying on it.
+
+## Deploy (Render / Railway / Fly.io)
+
+All three build the `Dockerfile` as-is. In every case:
+
+1. **Environment variables (set as secrets):** `GEMINI_API_KEY`, `MONGODB_URI`, `INVITE_CODE`. Leave `COOKIE_SECURE=1` and `DATABASE_PATH=/data/app.db`.
+2. **Persistent disk/volume mounted at `/data`** (otherwise users and history vanish on every redeploy).
+3. **Run exactly one instance** - SQLite is a single-writer file.
+4. **Memory: at least 2 GB RAM.** PyTorch plus the embedding model do not fit in tiny/free 512 MB instances.
+5. **Atlas Network Access:** allow the host's outbound IPs (Render and Fly can provide static outbound IPs; the quick-and-less-safe option is `0.0.0.0/0` with a strong database password).
+6. Health check path: `/api/health`.
+
+- **Render:** New Web Service -> your repo -> Runtime *Docker* -> add a *Disk* with mount path `/data` -> set env vars -> instance type with >= 2 GB.
+- **Railway:** New project from repo (Dockerfile detected) -> add a *Volume* mounted at `/data` -> set variables.
+- **Fly.io:** `fly launch` (use the Dockerfile) -> `fly volumes create data --size 1` -> mount it at `/data` in `fly.toml` -> `fly secrets set GEMINI_API_KEY=... MONGODB_URI=... INVITE_CODE=...` -> keep one machine.
+
+## The database (SQL) tool
+
+Users click **Databases** to add a PostgreSQL or Amazon Redshift connection. The assistant can then list the
+connections, inspect the schema and run SQL.
+
+How it is kept safe (details in `server/sqlguard.py`, `server/hostguard.py`, `server/dbtools.py`):
+- **Reads run automatically; anything that changes data or structure waits for the user** to click *Approve and run* on
+  the exact SQL. Rejecting, ignoring (timeout) or leaving the chat means it never runs.
+- Exactly **one statement per call**, checked by two independent parsers. Transaction control, `SET`, `COPY`, `UNLOAD`,
+  `DO`, `ALTER SYSTEM`, `CREATE EXTENSION` and file/other-server functions (`dblink`, `pg_read_file`, ...) are always blocked.
+- Reads run in a **READ ONLY transaction** with a statement timeout and a row cap, on a connection that is closed afterwards.
+- **Network rules:** users cannot point the server at `localhost`, private ranges, or cloud metadata addresses. The host is resolved
+  and checked on every connection and the connection goes to the checked IP. Allow internal hosts explicitly with `DB_ALLOWED_HOSTS`.
+- Passwords are encrypted at rest, never returned by any API, never shown to the model, and scrubbed from error messages.
+- Every statement is recorded in the `sql_audit` table (who, connection, SQL, read/write/blocked, outcome).
+
+**Advise users to connect with a dedicated read-only database user.** It is the strongest guard: whatever the model or a
+prompt injection tries, that user cannot change anything. Query results are sent to the AI model (Google Gemini), so only connect
+data you are allowed to share with it. Database contents can contain text aimed at the model; this is why writes always need a click.
+
+Not covered by automated tests here: a real PostgreSQL/Redshift server (the driver is faked in tests). Try it once with a
+read-only role on a real database before relying on it. Redshift notes: it uses the PostgreSQL protocol (default port 5439).
+
+## Known limits of this version
+
+- No email verification or password reset (needs an email service). Registration is open unless `INVITE_CODE` is set.
+- Everyone searches the same document set; only chat history is per user.
+- Login throttling is in memory (per process, resets on restart).
+- Backups: copy the SQLite file (`/data/app.db`) regularly, or add a volume snapshot schedule on your host.
+- Chat history is exported on demand as markdown (**Download history (.md)** button or `GET /api/history.md`).

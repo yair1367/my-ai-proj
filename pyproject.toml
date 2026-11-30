@@ -8,14 +8,33 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+ "argon2-cffi>=25.1.0",
+ "cryptography>=50.0.2",
+ "email-validator>=2.4.0",
+ "fastapi>=0.165.0",
+ "google-genai>=3.6.1",
  "langchain-community>=0.4.2",
  "langchain-core>=1.8.5",
  "langchain-text-splitters>=1.2.0",
+ "psycopg2-binary>=2.9.13",
  "pymongo",
  "pypdf>=7.2.0",
  "python-dotenv>=1.2.4",
  "sentence-transformers",
+ "sqlglot>=30.35.0",
+ "torch",
+ "uvicorn[standard]>=0.55.0",
 ]
+
+# On Linux (Docker), use the CPU-only PyTorch wheels (~200 MB) instead of the default CUDA build
+# (several GB), which this app never needs. Windows/macOS keep the normal PyPI wheels.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [project.scripts]
 my-ai-proj = "my_ai_proj:main"
@@ -23,3 +42,13 @@ my-ai-proj = "my_ai_proj:main"
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
