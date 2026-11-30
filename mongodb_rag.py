@@ -13,13 +13,19 @@ TEXT_EXT = {".txt", ".md", ".csv", ".json", ".sql", ".py", ".log"}
 
 # ---------- loading & chunking ----------
 def read_file(path: str):
-    ext = path[-4:]
-    print(ext)
+    # The extension is whatever follows the last dot (".md", ".json", ".PDF" ...), not the last 4 characters.
+    ext = os.path.splitext(str(path))[1].lower()
     if ext == ".pdf":
-        loader = PyPDFLoader(path)
+        loader = PyPDFLoader(str(path))
         pages = loader.load()
     elif ext in TEXT_EXT:
-        text = path.read_text(encoding="utf-8", errors="ignore").replace("\r\n", "\n").strip()
+        with open(path, "rb") as f:
+            raw = f.read()
+        try:
+            text = raw.decode("utf-8-sig")                      # utf-8, with or without a BOM
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")       # older Windows text files
+        text = text.replace("\r\n", "\n").strip()
         pages = [Document(page_content=text, metadata={"source": str(path)})]
     else:
          return None
@@ -44,28 +50,42 @@ def store(docs_to_db , coll):
 
 
 if __name__ == "__main__":
+    import sys
+
+    # Input: one or more file paths on the command line, e.g.
+    #   uv run python mongodb_rag.py C:/docs/guide.pdf C:/docs/other.pdf
+    paths = sys.argv[1:]
+    if not paths:
+        raise SystemExit("Usage: python mongodb_rag.py <file> [<file> ...]")
 
     uri = os.environ.get("MONGODB_URI")
     if not uri:
         raise SystemExit("MONGODB_URI is not set.")
-    
+
     client = MongoClient(uri, serverSelectionTimeoutMS=5000)
     client.admin.command("ping")
     coll = client[DB_NAME][COLL_NAME]
     model = SentenceTransformer(MODEL_NAME)
 
-    
-    pages = read_file('C:/Users/YairShapira/Tests/Spark_PySpark_Cheat_Sheet.pdf')
-    print("read file successfully")
+    for path in paths:
+        print(f"--- {path}")
+        pages = read_file(path)
+        if not pages:
+            print("skipped: unsupported file type or no readable text")
+            continue
+        print("read file successfully")
 
-    chunks = chunking(pages)
-    print("chunked file successfully")
+        chunks = chunking(pages)
+        print("chunked file successfully")
 
-    docs = embed(chunks, model)
-    print("Embeded successfully")
+        docs = embed(chunks, model)
+        print("Embeded successfully")
 
-    store(docs, coll)
-    print("Stored in Atlas DB successfully")
+        for d in docs:
+            d["owner"] = "shared"          # documents ingested here are searchable by every user
+        coll.delete_many({"source": path})   # re-running on the same file replaces it instead of duplicating
+        store(docs, coll)
+        print("Stored in Atlas DB successfully")
 
 
 

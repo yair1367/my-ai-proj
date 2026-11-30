@@ -4,11 +4,12 @@ import json
 import os
 import queue
 import threading
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,13 +19,14 @@ import resources
 import tools
 
 from . import auth, history
+from . import uploads as up
 from .approvals import Approvals
 from .dbservice import DbError, DbService
 from .dbtools import DbToolService
 from .hostguard import HostBlocked
 from .schemas import ApprovalIn, ChatIn, ConnectionIn, LoginIn, RegisterIn
 from .settings import Settings, load_settings
-from .store import EmailTaken, NameTaken, Store
+from .store import EmailTaken, FilenameTaken, NameTaken, Store
 from .vault import Vault, VaultError
 
 _END = object()                  # marks the end of a chat turn in the event queue
@@ -36,15 +38,17 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _public_sources(sources: list) -> list:
-    """Hits as sent to the browser: no server file paths, trimmed text."""
+def _public_sources(sources: list, user_id: int) -> list:
+    """Hits as sent to the browser: no server file paths, no other users' ids, trimmed text.
+    `scope` says whether a passage comes from the shared documents or from this user's own upload."""
     return [{"source": os.path.basename(s.get("source") or "unknown"), "page": s.get("page"),
-             "score": round(float(s.get("score", 0)), 3), "text": (s.get("text") or "")[:400]}
+             "score": round(float(s.get("score", 0)), 3), "text": (s.get("text") or "")[:400],
+             "scope": "yours" if s.get("owner") == f"user:{user_id}" else "shared"}
             for s in sources]
 
 
 def create_app(settings: Settings | None = None, *, store: Store | None = None, coll=None,
-               embedder=None, preload: bool = True, db_connect=None) -> FastAPI:
+               embedder=None, preload: bool = True, db_connect=None, upload_process=None) -> FastAPI:
     load_dotenv()
     settings = settings or load_settings()
     store = store or Store(settings.database_path)
@@ -68,6 +72,12 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
     dbservice = DbService(settings, vault, connect=db_connect)
     approvals = Approvals()
     app.state.approvals = approvals
+    # File uploads: a body-size guard, an hourly cap, and one background worker (marks jobs of a previous run failed).
+    max_upload_bytes = settings.max_upload_mb * 1024 * 1024
+    app.add_middleware(up.UploadBodyLimit, path="/api/files", limit=max_upload_bytes + 256 * 1024)
+    app.state.upload_limiter = auth.UsageLimiter(settings.uploads_per_hour)
+    upload_manager = up.UploadManager(store, coll, embedder, settings, process=upload_process or up.process_upload)
+    app.state.upload_manager = upload_manager
 
     def start_session(response: Response, user_id: int) -> None:
         token = auth.new_token()
@@ -156,7 +166,8 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
             try:
                 for ev in rc.run_turn(messages, coll, embedder, model=body.model, api_key=key,
                                       k=settings.retrieval_k, min_score=settings.min_score, max_rounds=8,
-                                      enabled_tools=tools.TOOLS, services=services):
+                                      enabled_tools=tools.TOOLS, services=services,
+                                      doc_owners=["shared", f"user:{user_id}"]):
                     events.put(ev)
             except rc.RagError as e:
                 events.put({"type": "error", "message": str(e)})
@@ -182,7 +193,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
                         return
                     kind = ev["type"]
                     if kind == "done":
-                        sources = _public_sources(ev["sources"])
+                        sources = _public_sources(ev["sources"], user_id)
                         answer = "\n\n".join(text_parts).strip() or "(no answer)"
                         await run_in_threadpool(store.add_exchange, user_id, body.message, answer,
                                                 tool_labels, sources, rc.normalize_model(body.model))
@@ -254,6 +265,63 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
         if outcome == "already":
             raise HTTPException(status_code=409, detail="This request was already decided.")
         return {"status": "approved" if body.approve else "rejected"}
+
+    # ---------- uploaded files ----------
+    def _public_upload(row) -> dict:
+        return {"id": row["id"], "filename": row["filename"], "size_bytes": row["size_bytes"], "kind": row["kind"],
+                "status": row["status"], "progress": row["progress"], "chunks": row["chunks"],
+                "error": row["error"], "created_at": row["created_at"]}
+
+    @app.get("/api/files")
+    def list_files(user=Depends(auth.current_user)):
+        return [_public_upload(r) for r in store.list_uploads(user["id"])]
+
+    @app.post("/api/files", status_code=202)
+    async def upload_file(request: Request, file: UploadFile, user=Depends(auth.current_user)):
+        auth.check_origin(request)
+        if coll is None:
+            raise HTTPException(status_code=503, detail="Document storage is not configured on this server "
+                                                        "(MONGODB_URI).")
+        if not app.state.upload_limiter.allow(user["id"]):
+            raise HTTPException(status_code=429,
+                                detail=f"Upload limit reached ({settings.uploads_per_hour} per hour). Try again later.")
+        filename = up.safe_filename(file.filename)
+        data = await file.read(max_upload_bytes + 1)
+        try:
+            kind = up.validate(data, filename, max_upload_bytes)
+        except up.UploadError as e:
+            raise HTTPException(status_code={"type": 415, "size": 413}.get(e.code, 400), detail=str(e))
+        if store.count_uploads(user["id"]) >= settings.max_files_per_user:
+            raise HTTPException(status_code=409,
+                                detail=f"You can keep at most {settings.max_files_per_user} files. Delete one first.")
+        upload_id = uuid.uuid4().hex
+        try:
+            store.add_upload(upload_id, user["id"], filename, len(data), kind)
+        except FilenameTaken:
+            raise HTTPException(status_code=409,
+                                detail="You already uploaded a file with this name. Delete it first to replace it.")
+        try:
+            upload_manager.submit(upload_id=upload_id, user_id=user["id"], filename=filename, kind=kind, data=data)
+        except up.QueueFull:
+            store.delete_upload(user["id"], upload_id)
+            raise HTTPException(status_code=429,
+                                detail="The server is busy processing other files. Please try again in a minute.")
+        return _public_upload(store.get_upload(user["id"], upload_id))
+
+    @app.delete("/api/files/{upload_id}")
+    def delete_file(upload_id: str, request: Request, user=Depends(auth.current_user)):
+        auth.check_origin(request)
+        if store.get_upload(user["id"], upload_id) is None:          # also covers other users' ids
+            raise HTTPException(status_code=404, detail="File not found.")
+        upload_manager.cancel(upload_id)                              # stops a running job and cleans its passages
+        if coll is not None:
+            try:                                                      # owner comes from the session, never the request
+                coll.delete_many({"file_id": upload_id, "owner": f"user:{user['id']}"})
+            except Exception:
+                raise HTTPException(status_code=502, detail="Could not remove the file's passages from the search "
+                                                            "index. Please try again.")
+        store.delete_upload(user["id"], upload_id)
+        return {"ok": True}
 
     # ---------- history ----------
     @app.get("/api/history")

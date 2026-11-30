@@ -12,6 +12,7 @@ class ToolContext:
     min_score: float = 0.8        # minimum Atlas cosine score
     sources: list = field(default_factory=list)   # passages retrieved this turn (for citations)
     services: Any = None           # web-app services for tools that need them (database tools); None in the CLI
+    owners: list | None = None     # passage owners this user may search ("shared", "user:<id>"); None = all (CLI)
 
 @dataclass
 class Tool:

@@ -3,6 +3,7 @@ import { ApiError, api, streamChat } from "../api";
 import { loadSettings, saveSettings, type Settings } from "../settings";
 import type { Approval, ChatMessage, HistoryRow, ServerEvent } from "../types";
 import ConnectionsDialog from "./ConnectionsDialog";
+import FilesDialog from "./FilesDialog";
 import MessageView from "./MessageView";
 import SettingsDialog from "./SettingsDialog";
 
@@ -32,6 +33,7 @@ export default function Chat({ email, onLogout }: Props) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dbOpen, setDbOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -195,6 +197,7 @@ export default function Chat({ email, onLogout }: Props) {
         <strong>Chat with your documents</strong>
         <span className="spacer" />
         <span className="muted who-email">{email}</span>
+        <button onClick={() => setFilesOpen(true)}>Files</button>
         <button onClick={() => setDbOpen(true)}>Databases</button>
         <button onClick={() => setSettingsOpen(true)}>Settings</button>
         <a className="button" href="/api/history.md" download="chat-history.md">
@@ -244,6 +247,7 @@ export default function Chat({ email, onLogout }: Props) {
         )}
       </footer>
 
+      {filesOpen && <FilesDialog onClose={() => setFilesOpen(false)} />}
       {dbOpen && <ConnectionsDialog onClose={() => setDbOpen(false)} />}
 
       {settingsOpen && (

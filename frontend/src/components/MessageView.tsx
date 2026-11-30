@@ -94,6 +94,7 @@ export default function MessageView({ m, onDecide }: Props) {
               <li key={i}>
                 <strong>{s.source}</strong>
                 {s.page !== null ? `, page ${s.page + 1}` : ""}{" "}
+                {s.scope && <span className="chip">{s.scope === "yours" ? "Your file" : "Shared"}</span>}{" "}
                 <span className="muted">(score {s.score.toFixed(3)})</span>
                 <div className="snippet">{s.text}</div>
               </li>

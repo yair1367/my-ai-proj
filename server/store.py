@@ -61,6 +61,20 @@ CREATE TABLE IF NOT EXISTS sql_audit (
     ts         REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_audit_user ON sql_audit(user_id, id);
+CREATE TABLE IF NOT EXISTS uploads (
+    id         TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    filename   TEXT NOT NULL COLLATE NOCASE,
+    size_bytes INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('queued', 'processing', 'ready', 'error')),
+    progress   INTEGER NOT NULL DEFAULT 0,
+    chunks     INTEGER NOT NULL DEFAULT 0,
+    error      TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    UNIQUE (user_id, filename)
+);
 """
 
 
@@ -70,6 +84,10 @@ class EmailTaken(Exception):
 
 class NameTaken(Exception):
     """The user already has a database connection with this name."""
+
+
+class FilenameTaken(Exception):
+    """The user already uploaded a file with this name."""
 
 
 def _hash_token(token: str) -> str:
@@ -188,6 +206,55 @@ class Store:
         with self._conn() as c:
             return c.execute("DELETE FROM db_connections WHERE user_id = ? AND id = ?",
                              (user_id, conn_id)).rowcount > 0
+
+    # ---------- uploaded files (the chunks themselves live in Atlas) ----------
+    def add_upload(self, upload_id: str, user_id: int, filename: str, size_bytes: int, kind: str) -> None:
+        now = time.time()
+        try:
+            with self._conn() as c:
+                c.execute("INSERT INTO uploads (id, user_id, filename, size_bytes, kind, status, progress, chunks, "
+                          "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', 0, 0, ?, ?)",
+                          (upload_id, user_id, filename, size_bytes, kind, now, now))
+        except sqlite3.IntegrityError as e:
+            raise FilenameTaken(filename) from e
+
+    def list_uploads(self, user_id: int) -> list:
+        with self._conn() as c:
+            return c.execute("SELECT * FROM uploads WHERE user_id = ? ORDER BY created_at DESC", (user_id,)).fetchall()
+
+    def get_upload(self, user_id: int, upload_id: str):
+        with self._conn() as c:
+            return c.execute("SELECT * FROM uploads WHERE user_id = ? AND id = ?", (user_id, upload_id)).fetchone()
+
+    def count_uploads(self, user_id: int) -> int:
+        with self._conn() as c:
+            return c.execute("SELECT COUNT(*) FROM uploads WHERE user_id = ?", (user_id,)).fetchone()[0]
+
+    def stored_chunks(self, user_id: int) -> int:
+        """Passages already stored for this user (finished uploads)."""
+        with self._conn() as c:
+            return c.execute("SELECT COALESCE(SUM(chunks), 0) FROM uploads WHERE user_id = ? AND status = 'ready'",
+                             (user_id,)).fetchone()[0]
+
+    def update_upload(self, upload_id: str, **fields) -> None:
+        allowed = {"status", "progress", "chunks", "error"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if not fields:
+            return
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self._conn() as c:
+            c.execute(f"UPDATE uploads SET {sets}, updated_at = ? WHERE id = ?",
+                      (*fields.values(), time.time(), upload_id))
+
+    def delete_upload(self, user_id: int, upload_id: str) -> bool:
+        with self._conn() as c:
+            return c.execute("DELETE FROM uploads WHERE user_id = ? AND id = ?", (user_id, upload_id)).rowcount > 0
+
+    def fail_unfinished_uploads(self, reason: str) -> int:
+        """At startup: jobs that were queued/processing died with the old process (their bytes are gone)."""
+        with self._conn() as c:
+            return c.execute("UPDATE uploads SET status = 'error', error = ?, updated_at = ? "
+                             "WHERE status IN ('queued', 'processing')", (reason, time.time())).rowcount
 
     # ---------- SQL audit trail ----------
     def add_audit(self, user_id: int, connection: str, sql: str, kind: str, status: str,

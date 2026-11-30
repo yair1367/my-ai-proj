@@ -31,6 +31,11 @@ Because every user spends your key, registration should be restricted (`INVITE_C
 | `SQL_MAX_ROWS` / `SQL_TIMEOUT_SECONDS` | `200` / `30` | Rows returned to the model per query, and the statement timeout. |
 | `APPROVAL_TIMEOUT_SECONDS` | `120` | How long a write waits for the user's Approve/Reject click. |
 | `MAX_CONNECTIONS_PER_USER` | `5` | Saved database connections per user. |
+| `MAX_UPLOAD_MB` | `10` | Largest file a user may upload. |
+| `MAX_FILES_PER_USER` / `MAX_CHUNKS_PER_USER` | `20` / `3000` | Files and stored passages per user (Atlas free tier is only 512 MB: about 4-5 KB per passage). |
+| `UPLOADS_PER_HOUR` | `20` | Uploads per user per hour. |
+| `MAX_PDF_PAGES` | `300` | Longest PDF accepted. |
+| `UPLOAD_QUEUE_MAX` | `5` | Files waiting to be processed; more gets a "server busy" answer. |
 | `DATABASE_PATH` | `data/app.db` (Docker: `/data/app.db`) | SQLite file. **Must be on a persistent volume in production.** |
 | `COOKIE_SECURE` | `0` (Docker image: `1`) | Send the session cookie over HTTPS only. Keep `1` in production. |
 | `INVITE_CODE` | empty | If set, registration requires this code. Strongly recommended on a public URL. |
@@ -105,6 +110,47 @@ data you are allowed to share with it. Database contents can contain text aimed 
 
 Not covered by automated tests here: a real PostgreSQL/Redshift server (the driver is faked in tests). Try it once with a
 read-only role on a real database before relying on it. Redshift notes: it uses the PostgreSQL protocol (default port 5439).
+
+## File uploads (user documents in the vector database)
+
+Users click **Files**, choose a PDF / TXT / MD / CSV file (up to 10 MB), and watch it go *Waiting -> Processing -> Ready*.
+The server extracts the text in memory (nothing is written to disk), then runs `chunking`, `embed` and `store` from
+`mongodb_rag.py` and saves the passages in Atlas with `owner = "user:<id>"` and the file's id. **A user's uploads can only be
+searched by that user; the documents you ingest yourself are "shared" and searchable by everyone.** Deleting a file removes
+its passages. One file is processed at a time (embedding is CPU heavy); files still waiting when the server restarts are marked
+failed and must be uploaded again.
+
+### One-time Atlas setup (required before uploads are searchable)
+
+Per-user search needs `owner` declared as a filter field in the vector index, and your existing passages tagged as shared:
+
+1. **Tag the existing passages** (they have no owner yet). First a dry run, then for real:
+   ```powershell
+   uv run python -m server.admin migrate
+   uv run python -m server.admin migrate --yes
+   ```
+2. **Add the filter field to the index.** Either let the script try, or edit it by hand in the Atlas UI
+   (*Atlas Search -> `vector_index` -> Edit -> JSON editor*):
+   ```powershell
+   uv run python -m server.admin index --apply
+   ```
+   ```json
+   {
+     "fields": [
+       { "type": "vector", "path": "embedding", "numDimensions": 384, "similarity": "cosine" },
+       { "type": "filter", "path": "owner" }
+     ]
+   }
+   ```
+   Wait until the index shows **Active** (about a minute), then restart the app.
+3. **Adding shared documents later:** `uv run python mongodb_rag.py path/to/file.pdf` (accepts one or more file paths; tags them
+   `shared` and replaces an earlier ingest of the same file).
+
+Until step 1 and 2 are done, the command-line chat keeps working (it searches without a filter), but the web app's document
+search will report an error because it filters by owner.
+
+Safety notes: files are validated by type and content (not just the name), size-capped while being received, limited per user and
+per hour, and parsed with page and text limits. Text inside uploaded documents is treated as data, never as instructions to the model.
 
 ## Known limits of this version
 

@@ -3,6 +3,20 @@ export interface Source {
   page: number | null;
   score: number;
   text: string;
+  /** "yours" = the user's own upload, "shared" = the shared documents. Absent in older saved history. */
+  scope?: "yours" | "shared";
+}
+
+export interface UploadedFile {
+  id: string;
+  filename: string;
+  size_bytes: number;
+  kind: string;
+  status: "queued" | "processing" | "ready" | "error";
+  progress: number;
+  chunks: number;
+  error: string | null;
+  created_at: number;
 }
 
 /** One visible step of how the assistant produced an answer. */

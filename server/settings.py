@@ -27,6 +27,13 @@ class Settings:
     sql_timeout_seconds: int = 30            # statement_timeout for every query
     approval_timeout_seconds: int = 120      # how long a write waits for the user's click
     max_connections_per_user: int = 5
+    # File uploads (ingested into the Atlas vector DB)
+    max_upload_mb: int = 10
+    max_files_per_user: int = 20
+    max_chunks_per_user: int = 3000          # passages stored per user (Atlas free tier is only 512 MB)
+    uploads_per_hour: int = 20
+    max_pdf_pages: int = 300
+    upload_queue_max: int = 5                # files waiting to be processed; more gets "server busy"
 
 
 def load_settings(env=os.environ) -> Settings:
@@ -47,4 +54,10 @@ def load_settings(env=os.environ) -> Settings:
         sql_timeout_seconds=int(env.get("SQL_TIMEOUT_SECONDS", "30")),
         approval_timeout_seconds=int(env.get("APPROVAL_TIMEOUT_SECONDS", "120")),
         max_connections_per_user=int(env.get("MAX_CONNECTIONS_PER_USER", "5")),
+        max_upload_mb=int(env.get("MAX_UPLOAD_MB", "10")),
+        max_files_per_user=int(env.get("MAX_FILES_PER_USER", "20")),
+        max_chunks_per_user=int(env.get("MAX_CHUNKS_PER_USER", "3000")),
+        uploads_per_hour=int(env.get("UPLOADS_PER_HOUR", "20")),
+        max_pdf_pages=int(env.get("MAX_PDF_PAGES", "300")),
+        upload_queue_max=int(env.get("UPLOAD_QUEUE_MAX", "5")),
     )

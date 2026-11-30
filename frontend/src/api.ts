@@ -1,4 +1,4 @@
-import type { Connection, ConnectionInput, HistoryRow, ServerEvent } from "./types";
+import type { Connection, ConnectionInput, HistoryRow, ServerEvent, UploadedFile } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -49,6 +49,8 @@ export const api = {
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   history: () => request<HistoryRow[]>("/api/history"),
   clearHistory: () => request<{ deleted: number }>("/api/history", { method: "DELETE" }),
+  files: () => request<UploadedFile[]>("/api/files"),
+  deleteFile: (id: string) => request<{ ok: boolean }>(`/api/files/${id}`, { method: "DELETE" }),
   connections: () => request<Connection[]>("/api/connections"),
   addConnection: (body: ConnectionInput) =>
     request<Connection>("/api/connections", { method: "POST", body: JSON.stringify(body) }),
@@ -59,6 +61,15 @@ export const api = {
       body: JSON.stringify({ approve }),
     }),
 };
+
+/** Upload one file (multipart). Returns immediately with status "queued"; the server processes it in the background. */
+export async function uploadFile(file: File): Promise<UploadedFile> {
+  const body = new FormData();
+  body.append("file", file); // no Content-Type header: the browser adds the multipart boundary
+  const res = await fetch("/api/files", { method: "POST", body });
+  if (!res.ok) throw new ApiError(res.status, await errorText(res));
+  return res.json() as Promise<UploadedFile>;
+}
 
 /** POST /api/chat and call `onEvent` for every server-sent event as it arrives. */
 export async function streamChat(

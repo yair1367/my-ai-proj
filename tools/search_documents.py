@@ -6,18 +6,26 @@ from config import INDEX_NAME   # the Atlas Vector Search index (path "embedding
 from .base import Tool, ToolContext
 
 
-def retrieve(question: str, coll, model, k: int = 5, min_score: float = 0.5) -> list:
-    """Cosine-similarity search. Atlas scores cosine as (1 + cos) / 2, so 0.5 means unrelated."""
+def retrieve(question: str, coll, model, k: int = 5, min_score: float = 0.5, owners=None) -> list:
+    """Cosine-similarity search. Atlas scores cosine as (1 + cos) / 2, so 0.5 means unrelated.
+
+    `owners` limits the search to passages whose `owner` is in the list (the web app passes the shared
+    documents plus the signed-in user's own uploads). None searches everything (the CLI). Filtering needs
+    the `owner` field to be declared as a filter in the Atlas vector index (see DEPLOY.md).
+    """
     qvec = model.encode(question, normalize_embeddings=True).tolist()
+    stage = {
+        "index": INDEX_NAME,
+        "path": "embedding",
+        "queryVector": qvec,
+        "numCandidates": max(100, k * 20),
+        "limit": k,
+    }
+    if owners:
+        stage["filter"] = {"owner": {"$in": list(owners)}}
     pipeline = [
-        {"$vectorSearch": {
-            "index": INDEX_NAME,
-            "path": "embedding",
-            "queryVector": qvec,
-            "numCandidates": max(100, k * 20),
-            "limit": k,
-        }},
-        {"$project": {"_id": 0, "text": 1, "source": 1, "page": 1,
+        {"$vectorSearch": stage},
+        {"$project": {"_id": 0, "text": 1, "source": 1, "page": 1, "owner": 1,
                       "score": {"$meta": "vectorSearchScore"}}},
     ]
     return [h for h in coll.aggregate(pipeline) if h["score"] >= min_score]
@@ -29,7 +37,7 @@ def run(args: dict, ctx: ToolContext) -> str:
     query = (args.get("query") or "").strip()
     if not query:
         return "Error: the 'query' argument is required."
-    hits = retrieve(query, ctx.coll, ctx.embedder, k=ctx.k, min_score=ctx.min_score)
+    hits = retrieve(query, ctx.coll, ctx.embedder, k=ctx.k, min_score=ctx.min_score, owners=ctx.owners)
     if not hits:
         return "No relevant passages found for this query."
     blocks = []

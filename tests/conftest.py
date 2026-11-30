@@ -1,4 +1,12 @@
 """Shared fixtures: a real FastAPI app on a temp SQLite file, with a fake Gemini client."""
+import sys
+import types as _types
+
+if "sentence_transformers" not in sys.modules:       # tests use fake embedders; never load PyTorch
+    _st = _types.ModuleType("sentence_transformers")
+    _st.SentenceTransformer = type("SentenceTransformer", (), {})
+    sys.modules["sentence_transformers"] = _st
+
 import json
 from types import SimpleNamespace
 
@@ -51,7 +59,7 @@ def fake_gemini(monkeypatch):
         fake.api_keys.append(api_key)
         return SimpleNamespace(models=fake)
     monkeypatch.setattr(rc, "_client", client_factory)
-    monkeypatch.setattr(sd, "retrieve", lambda q, coll, m, k=5, min_score=0.5: [
+    monkeypatch.setattr(sd, "retrieve", lambda q, coll, m, k=5, min_score=0.5, owners=None: [
         {"text": "SparkSession is the entry point.", "source": "C:/server/private/dir/x.pdf",
          "page": 2, "score": 0.9}])
     return fake

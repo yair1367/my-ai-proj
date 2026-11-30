@@ -162,3 +162,16 @@ pre.sql { margin: 8px 0; padding: 10px 12px; background: var(--code-bg); border-
 }
 .approval .row { flex-wrap: wrap; }
 .approval .row .muted { flex-basis: 100%; }
+
+/* file uploads */
+.dropzone { margin: 12px 0; padding: 18px; border: 2px dashed var(--border); border-radius: 10px; text-align: center; }
+.dropzone.over { border-color: var(--accent); background: var(--code-bg); }
+.filelist { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.filelist li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.filemain { min-width: 0; flex: 1; }
+.filename { overflow-wrap: anywhere; margin-right: 8px; }
+.badge { padding: 1px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: var(--code-bg); }
+.badge.ready { color: var(--ok); }
+.badge.error { color: var(--danger); }
+.badge.queued, .badge.processing { color: var(--accent); }
+progress { width: 100%; height: 8px; margin-top: 6px; accent-color: var(--accent); }

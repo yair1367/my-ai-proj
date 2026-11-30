@@ -20,6 +20,7 @@ dependencies = [
  "pymongo",
  "pypdf>=7.2.0",
  "python-dotenv>=1.2.4",
+ "python-multipart>=0.0.34",
  "sentence-transformers",
  "sqlglot>=30.35.0",
  "torch",
