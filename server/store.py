@@ -15,9 +15,9 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    email         TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    created_at    REAL NOT NULL
+    email         TEXT NOT NULL UNIQUE CHECK (email = lower(email)),   -- login lower-cases input: keep it lower-case here
+    password_hash TEXT NOT NULL,                                       -- argon2id hash, never the password
+    created_at    REAL NOT NULL                                        -- seconds since 1970
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -129,6 +129,25 @@ class Store:
     def get_user_by_email(self, email: str):
         with self._conn() as c:
             return c.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+
+    def list_users(self) -> list:
+        with self._conn() as c:
+            return c.execute("SELECT id, email, created_at FROM users ORDER BY id").fetchall()
+
+    def set_password(self, email: str, password_hash: str) -> bool:
+        """Change a password and sign the user out everywhere (their sessions are deleted)."""
+        with self._conn() as c:
+            row = c.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            if row is None:
+                return False
+            c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, row["id"]))
+            c.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
+            return True
+
+    def delete_user(self, email: str) -> bool:
+        """Delete a user; sessions, chat history, connections, uploads and audit rows go with them (foreign keys)."""
+        with self._conn() as c:
+            return c.execute("DELETE FROM users WHERE email = ?", (email,)).rowcount > 0
 
     # ---------- sessions ----------
     def create_session(self, user_id: int, token: str, ttl_seconds: int) -> None:

@@ -24,9 +24,9 @@ from .approvals import Approvals
 from .dbservice import DbError, DbService
 from .dbtools import DbToolService
 from .hostguard import HostBlocked
-from .schemas import ApprovalIn, ChatIn, ConnectionIn, LoginIn, RegisterIn
+from .schemas import ApprovalIn, ChatIn, ConnectionIn, LoginIn
 from .settings import Settings, load_settings
-from .store import EmailTaken, FilenameTaken, NameTaken, Store
+from .store import FilenameTaken, NameTaken, Store
 from .vault import Vault, VaultError
 
 _END = object()                  # marks the end of a chat turn in the event queue
@@ -87,19 +87,8 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
                             secure=settings.cookie_secure, path="/")
 
     # ---------- accounts ----------
-    @app.post("/api/auth/register", status_code=201)
-    def register(body: RegisterIn, request: Request, response: Response):
-        auth.check_origin(request)
-        if settings.invite_code and body.invite_code != settings.invite_code:
-            raise HTTPException(status_code=403, detail="A valid invite code is required.")
-        email = body.email.strip().lower()
-        try:
-            user_id = store.create_user(email, auth.hash_password(body.password))
-        except EmailTaken:
-            raise HTTPException(status_code=409, detail="An account with this email already exists.")
-        start_session(response, user_id)
-        return {"email": email}
-
+    # There is deliberately NO sign-up endpoint: accounts are created only by the administrator, with
+    #   uv run python -m server.admin create-user person@example.com
     @app.post("/api/auth/login")
     def login(body: LoginIn, request: Request, response: Response):
         auth.check_origin(request)

@@ -11,7 +11,6 @@ def _flag(value: str | None) -> bool:
 class Settings:
     database_path: str = "data/app.db"       # SQLite file; on a host, put it on a persistent volume
     cookie_secure: bool = False              # set COOKIE_SECURE=1 behind HTTPS (always, in production)
-    invite_code: str | None = None           # if set, registration requires this code
     history_turns: int = 10                  # past exchanges reloaded into the model's context
     session_days: int = 7
     allowed_origins: tuple[str, ...] = ()    # extra allowed Origins (dev: http://localhost:5173)
@@ -40,7 +39,6 @@ def load_settings(env=os.environ) -> Settings:
     return Settings(
         database_path=env.get("DATABASE_PATH", "data/app.db"),
         cookie_secure=_flag(env.get("COOKIE_SECURE")),
-        invite_code=(env.get("INVITE_CODE") or "").strip() or None,
         history_turns=int(env.get("HISTORY_TURNS", "10")),
         session_days=int(env.get("SESSION_DAYS", "7")),
         allowed_origins=tuple(o.strip() for o in env.get("ALLOWED_ORIGINS", "").split(",") if o.strip()),

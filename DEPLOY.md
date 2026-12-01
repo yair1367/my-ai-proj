@@ -17,7 +17,7 @@ browser (React)  --/api, cookie session, SSE-->  FastAPI  -->  Gemini (the serve
 | Gemini API key | **the server's own key** (`GEMINI_API_KEY`); users are never asked for one |
 | Users' database connections | SQLite, **password encrypted** with `SECRET_KEY`; the SQL audit trail is in the same file |
 
-Because every user spends your key, registration should be restricted (`INVITE_CODE`) and each user is capped at `CHAT_LIMIT_PER_HOUR` messages (default 30).
+Because every user spends your key, there is **no public sign-up**: only accounts you create can log in (see "User accounts" below), and each user is capped at `CHAT_LIMIT_PER_HOUR` messages (default 30).
 
 ## Environment variables
 
@@ -38,7 +38,6 @@ Because every user spends your key, registration should be restricted (`INVITE_C
 | `UPLOAD_QUEUE_MAX` | `5` | Files waiting to be processed; more gets a "server busy" answer. |
 | `DATABASE_PATH` | `data/app.db` (Docker: `/data/app.db`) | SQLite file. **Must be on a persistent volume in production.** |
 | `COOKIE_SECURE` | `0` (Docker image: `1`) | Send the session cookie over HTTPS only. Keep `1` in production. |
-| `INVITE_CODE` | empty | If set, registration requires this code. Strongly recommended on a public URL. |
 | `HISTORY_TURNS` | `10` | Past exchanges reloaded into the model's context. |
 | `SESSION_DAYS` | `7` | Login lifetime. |
 | `RETRIEVAL_K` / `MIN_SCORE` | `5` / `0.5` | Passages per search / minimum Atlas cosine score. |
@@ -53,7 +52,7 @@ Ingest documents once (separate from the app): `uv run python mongodb_rag.py`, w
 cd frontend; npm ci; npm run build; cd ..
 uv run uvicorn server.asgi:app --port 8000
 ```
-Open http://localhost:8000 and create an account. Make sure `GEMINI_API_KEY` and `MONGODB_URI` are set in the terminal that starts the server (or in a `.env` file). **Settings** only lets users pick the model id; nobody enters an API key.
+Create your first account (see "User accounts" below), open http://localhost:8000 and sign in. Make sure `GEMINI_API_KEY` and `MONGODB_URI` are set in the terminal that starts the server (or in a `.env` file). **Settings** only lets users pick the model id; nobody enters an API key.
 
 **Option B - front-end development with hot reload:**
 ```powershell
@@ -68,7 +67,7 @@ Tests: `uv run pytest`.
 
 ```powershell
 docker build -t document-chat .
-docker run -p 8000:8000 -v chatdata:/data -e GEMINI_API_KEY="..." -e MONGODB_URI="..." -e INVITE_CODE="choose-a-code" -e COOKIE_SECURE=0 document-chat
+docker run -p 8000:8000 -v chatdata:/data -e GEMINI_API_KEY="..." -e MONGODB_URI="..." -e COOKIE_SECURE=0 document-chat
 ```
 `COOKIE_SECURE=0` is only for trying it on plain `http://localhost`; the image defaults to `1` (HTTPS). The image bakes in the embedding model and uses CPU-only PyTorch.
 > This Dockerfile has not been built in the environment where it was written (no Docker there). Do a first local build before relying on it.
@@ -77,7 +76,7 @@ docker run -p 8000:8000 -v chatdata:/data -e GEMINI_API_KEY="..." -e MONGODB_URI
 
 All three build the `Dockerfile` as-is. In every case:
 
-1. **Environment variables (set as secrets):** `GEMINI_API_KEY`, `MONGODB_URI`, `INVITE_CODE`. Leave `COOKIE_SECURE=1` and `DATABASE_PATH=/data/app.db`.
+1. **Environment variables (set as secrets):** `GEMINI_API_KEY`, `MONGODB_URI`, `SECRET_KEY`. Leave `COOKIE_SECURE=1` and `DATABASE_PATH=/data/app.db`.
 2. **Persistent disk/volume mounted at `/data`** (otherwise users and history vanish on every redeploy).
 3. **Run exactly one instance** - SQLite is a single-writer file.
 4. **Memory: at least 2 GB RAM.** PyTorch plus the embedding model do not fit in tiny/free 512 MB instances.
@@ -86,7 +85,7 @@ All three build the `Dockerfile` as-is. In every case:
 
 - **Render:** New Web Service -> your repo -> Runtime *Docker* -> add a *Disk* with mount path `/data` -> set env vars -> instance type with >= 2 GB.
 - **Railway:** New project from repo (Dockerfile detected) -> add a *Volume* mounted at `/data` -> set variables.
-- **Fly.io:** `fly launch` (use the Dockerfile) -> `fly volumes create data --size 1` -> mount it at `/data` in `fly.toml` -> `fly secrets set GEMINI_API_KEY=... MONGODB_URI=... INVITE_CODE=...` -> keep one machine.
+- **Fly.io:** `fly launch` (use the Dockerfile) -> `fly volumes create data --size 1` -> mount it at `/data` in `fly.toml` -> `fly secrets set GEMINI_API_KEY=... MONGODB_URI=... SECRET_KEY=...` -> keep one machine.
 
 ## The database (SQL) tool
 
@@ -110,6 +109,43 @@ data you are allowed to share with it. Database contents can contain text aimed 
 
 Not covered by automated tests here: a real PostgreSQL/Redshift server (the driver is faked in tests). Try it once with a
 read-only role on a real database before relying on it. Redshift notes: it uses the PostgreSQL protocol (default port 5439).
+
+## User accounts (created only by you)
+
+Users live in the `users` table of the project's SQLite file (`DATABASE_PATH`, default `data/app.db` relative to where you start the
+server). The app has no sign-up page or endpoint, so someone can sign in only if you add them. Run these from the project folder
+(on a host, run them in the same container/volume as the app, with the same `DATABASE_PATH`):
+
+```powershell
+uv run python -m server.admin create-user person@example.com
+```
+```powershell
+uv run python -m server.admin list-users
+```
+```powershell
+uv run python -m server.admin reset-password person@example.com
+```
+```powershell
+uv run python -m server.admin delete-user person@example.com --yes
+```
+
+`create-user` and `reset-password` ask for the password with hidden typing (10 to 200 characters) and store only an argon2id hash.
+`reset-password` also signs the user out everywhere. `delete-user` removes their chat history, saved database connections, file
+records and audit trail from SQLite, and their uploaded passages from Atlas when `MONGODB_URI` is set; without `--yes` it only
+shows what it would delete.
+
+**Table layout** (`users`): `id` (integer, automatic), `email` (text, unique, must be lower-case), `password_hash` (argon2id hash, never
+the password), `created_at` (seconds since 1970). If you prefer to insert a row yourself, get a valid hash first and paste it in:
+
+```powershell
+uv run python -m server.admin hash-password
+```
+```sql
+INSERT INTO users (email, password_hash, created_at)
+VALUES ('person@example.com', '<the hash printed above>', strftime('%s', 'now'));
+```
+
+An email with a capital letter is rejected by the table on purpose (the login lower-cases what is typed, so it could never match).
 
 ## File uploads (user documents in the vector database)
 
@@ -154,7 +190,7 @@ per hour, and parsed with page and text limits. Text inside uploaded documents i
 
 ## Known limits of this version
 
-- No email verification or password reset (needs an email service). Registration is open unless `INVITE_CODE` is set.
+- No self-service sign-up, email verification or password reset: the administrator creates accounts and resets passwords.
 - Everyone searches the same document set; only chat history is per user.
 - Login throttling is in memory (per process, resets on restart).
 - Backups: copy the SQLite file (`/data/app.db`) regularly, or add a volume snapshot schedule on your host.

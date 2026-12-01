@@ -1,16 +1,10 @@
 """Request bodies."""
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 MODEL_PATTERN = r"^[A-Za-z0-9._/\-]{1,100}$"
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
-
-
-class RegisterIn(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=10, max_length=200)
-    invite_code: str | None = Field(default=None, max_length=200)
 
 
 class LoginIn(BaseModel):

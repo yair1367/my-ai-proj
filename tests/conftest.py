@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 import rag_core as rc
 import tools.search_documents as sd
+from server import auth
 from server.app import create_app
 from server.settings import Settings
 
@@ -77,8 +78,13 @@ def client(tmp_path):
     return make_client(tmp_path)
 
 
-def register(c: TestClient, email="alice@example.com", password=PASSWORD, **extra):
-    return c.post("/api/auth/register", json={"email": email, "password": password, **extra})
+def register(c: TestClient, email="alice@example.com", password=PASSWORD):
+    """Create an account the way the administrator does (the app has no sign-up endpoint), then sign in as them.
+    Returns the login response (200 + session cookie)."""
+    store = c.app.state.store
+    if store.get_user_by_email(email.lower()) is None:
+        store.create_user(email.lower(), auth.hash_password(password))
+    return login(c, email, password)
 
 
 def login(c: TestClient, email="alice@example.com", password=PASSWORD):

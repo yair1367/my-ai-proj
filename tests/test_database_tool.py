@@ -164,7 +164,7 @@ def app(tmp_path, driver):
 @pytest.fixture
 def client(app):
     c = TestClient(app)
-    assert register(c).status_code == 201
+    assert register(c).status_code == 200
     return c
 
 

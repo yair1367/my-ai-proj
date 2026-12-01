@@ -10,7 +10,6 @@ requires-python = ">=3.11"
 dependencies = [
  "argon2-cffi>=25.1.0",
  "cryptography>=50.0.2",
- "email-validator>=2.4.0",
  "fastapi>=0.165.0",
  "google-genai>=3.6.1",
  "langchain-community>=0.4.2",

@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 
+/** Sign-in only. There is no sign-up: the administrator creates every account. */
 export default function AuthForm({ onAuthed }: { onAuthed: (email: string) => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [invite, setInvite] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -14,10 +13,7 @@ export default function AuthForm({ onAuthed }: { onAuthed: (email: string) => vo
     setBusy(true);
     setError("");
     try {
-      const r =
-        mode === "login"
-          ? await api.login(email, password)
-          : await api.register(email, password, invite);
+      const r = await api.login(email, password);
       onAuthed(r.email);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -26,12 +22,11 @@ export default function AuthForm({ onAuthed }: { onAuthed: (email: string) => vo
     }
   }
 
-  const registering = mode === "register";
   return (
     <main className="center">
       <form className="card auth" onSubmit={submit}>
         <h1>Chat with your documents</h1>
-        <p className="muted">{registering ? "Create an account" : "Sign in to continue"}</p>
+        <p className="muted">Sign in to continue</p>
 
         <label>
           Email
@@ -49,18 +44,10 @@ export default function AuthForm({ onAuthed }: { onAuthed: (email: string) => vo
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoComplete={registering ? "new-password" : "current-password"}
-            minLength={registering ? 10 : undefined}
+            autoComplete="current-password"
             required
           />
-          {registering && <small className="muted">At least 10 characters.</small>}
         </label>
-        {registering && (
-          <label>
-            Invite code <span className="muted">(only if your server requires one)</span>
-            <input value={invite} onChange={(e) => setInvite(e.target.value)} autoComplete="off" />
-          </label>
-        )}
 
         {error && (
           <p className="error-text" role="alert">
@@ -68,18 +55,9 @@ export default function AuthForm({ onAuthed }: { onAuthed: (email: string) => vo
           </p>
         )}
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? "Please wait…" : registering ? "Create account" : "Sign in"}
+          {busy ? "Please wait…" : "Sign in"}
         </button>
-        <button
-          type="button"
-          className="link"
-          onClick={() => {
-            setMode(registering ? "login" : "register");
-            setError("");
-          }}
-        >
-          {registering ? "I already have an account" : "Create an account"}
-        </button>
+        <p className="muted small">Accounts are created by the administrator. Contact them if you need access.</p>
       </form>
     </main>
   );
