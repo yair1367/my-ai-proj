@@ -193,6 +193,27 @@ def test_create_connection_tests_it_and_never_returns_the_password(client, drive
     assert DB_PASSWORD not in client.get("/api/connections").text
 
 
+def test_test_endpoint_checks_without_saving(client, driver):
+    r = client.post("/api/connections/test", json=conn_body())
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert driver.connections[0].executed[0] == "SELECT 1" and driver.connections[0].closed
+    assert client.get("/api/connections").json() == []                        # nothing saved
+
+
+def test_test_endpoint_reports_failures_and_blocks_internal_hosts(client, driver):
+    driver.fail_connect = "FATAL: password authentication failed (tried {pw})"
+    r = client.post("/api/connections/test", json=conn_body())
+    assert r.status_code == 400 and "Could not connect" in r.json()["detail"]
+    assert DB_PASSWORD not in r.text
+    n = len(driver.connections)
+    assert client.post("/api/connections/test", json=conn_body(host="10.0.0.5")).status_code == 400
+    assert len(driver.connections) == n                                       # blocked host never contacted
+
+
+def test_test_endpoint_requires_login(app):
+    assert TestClient(app).post("/api/connections/test", json=conn_body()).status_code == 401
+
+
 def test_password_is_encrypted_at_rest(client, tmp_path):
     client.post("/api/connections", json=conn_body())
     raw = b"".join(p.read_bytes() for p in tmp_path.glob("app.db*"))

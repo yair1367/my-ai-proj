@@ -49,6 +49,8 @@ export const api = {
   connections: () => request<Connection[]>("/api/connections"),
   addConnection: (body: ConnectionInput) =>
     request<Connection>("/api/connections", { method: "POST", body: JSON.stringify(body) }),
+  testConnection: (body: ConnectionInput) =>
+    request<{ ok: boolean }>("/api/connections/test", { method: "POST", body: JSON.stringify(body) }),
   deleteConnection: (id: number) => request<{ ok: boolean }>(`/api/connections/${id}`, { method: "DELETE" }),
   decide: (approvalId: string, approve: boolean) =>
     request<{ status: string }>(`/api/approvals/${approvalId}`, {

@@ -216,21 +216,32 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
     def list_connections(user=Depends(auth.current_user)):
         return [_public_connection(r) for r in store.list_connections(user["id"])]
 
-    @app.post("/api/connections", status_code=201)
-    def add_connection(body: ConnectionIn, request: Request, user=Depends(auth.current_user)):
-        auth.check_origin(request)
-        if store.count_connections(user["id"]) >= settings.max_connections_per_user:
-            raise HTTPException(status_code=409,
-                                detail=f"You can save at most {settings.max_connections_per_user} connections.")
+    def _check_connection(body: ConnectionIn) -> None:
+        """Vet the host and try a real login + SELECT 1; raises HTTP 400 with a password-free message."""
         try:
             params = dbservice.build_params(body.host, body.port, body.database, body.username,
                                             body.password, body.sslmode)
         except HostBlocked as e:
             raise HTTPException(status_code=400, detail=str(e))
         try:
-            dbservice.test(params)                  # must work before it is saved
+            dbservice.test(params)
         except DbError as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/connections/test")
+    def test_connection(body: ConnectionIn, request: Request, user=Depends(auth.current_user)):
+        """Try the credentials without saving anything (same checks as saving)."""
+        auth.check_origin(request)
+        _check_connection(body)
+        return {"ok": True}
+
+    @app.post("/api/connections", status_code=201)
+    def add_connection(body: ConnectionIn, request: Request, user=Depends(auth.current_user)):
+        auth.check_origin(request)
+        if store.count_connections(user["id"]) >= settings.max_connections_per_user:
+            raise HTTPException(status_code=409,
+                                detail=f"You can save at most {settings.max_connections_per_user} connections.")
+        _check_connection(body)                     # must work before it is saved
         try:
             store.add_connection(user["id"], body.name.strip(), body.kind, body.host.strip(), body.port,
                                  body.database, body.username, vault.encrypt(body.password), body.sslmode)

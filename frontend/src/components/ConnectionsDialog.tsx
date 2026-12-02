@@ -23,6 +23,7 @@ export default function ConnectionsDialog({ onClose }: Props) {
   const [sslmode, setSslmode] = useState<"require" | "verify-full">("require");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [testOk, setTestOk] = useState(false);
 
   function refresh() {
     api
@@ -38,12 +39,31 @@ export default function ConnectionsDialog({ onClose }: Props) {
     setKind(next);
   }
 
+  function formBody() {
+    return { name: name.trim(), kind, host: host.trim(), port, database, username, password, sslmode };
+  }
+
+  async function runTest() {
+    setBusy(true);
+    setError("");
+    setTestOk(false);
+    try {
+      await api.testConnection(formBody());
+      setTestOk(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The connection test failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
+    setTestOk(false);
     try {
-      await api.addConnection({ name: name.trim(), kind, host: host.trim(), port, database, username, password, sslmode });
+      await api.addConnection(formBody());
       setPassword("");
       setName("");
       setAdding(false);
@@ -154,13 +174,21 @@ export default function ConnectionsDialog({ onClose }: Props) {
                 {error}
               </p>
             )}
+            {testOk && (
+              <p className="ok-text" role="status">
+                Connection works. Nothing is saved until you press Save.
+              </p>
+            )}
             <div className="row">
+              <button type="button" onClick={() => void runTest()} disabled={busy || !host || !database || !username || !password}>
+                {busy ? "Working…" : "Test connection"}
+              </button>
               <span className="spacer" />
               <button type="button" onClick={() => setAdding(false)}>
                 Cancel
               </button>
               <button type="submit" className="primary" disabled={busy}>
-                {busy ? "Testing the connection…" : "Test and save"}
+                Save
               </button>
             </div>
           </form>
