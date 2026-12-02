@@ -11,6 +11,7 @@ dependencies = [
  "argon2-cffi>=25.1.0",
  "cryptography>=50.0.2",
  "fastapi>=0.165.0",
+ "fastembed>=0.9.1",
  "google-genai>=3.6.1",
  "langchain-community>=0.4.2",
  "langchain-core>=1.8.5",
@@ -20,21 +21,9 @@ dependencies = [
  "pypdf>=7.2.0",
  "python-dotenv>=1.2.4",
  "python-multipart>=0.0.34",
- "sentence-transformers",
  "sqlglot>=30.35.0",
- "torch",
  "uvicorn[standard]>=0.55.0",
 ]
-
-# On Linux (Docker), use the CPU-only PyTorch wheels (~200 MB) instead of the default CUDA build
-# (several GB), which this app never needs. Windows/macOS keep the normal PyPI wheels.
-[tool.uv.sources]
-torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
 
 [project.scripts]
 my-ai-proj = "my_ai_proj:main"

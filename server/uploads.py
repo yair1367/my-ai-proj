@@ -130,7 +130,7 @@ def process_upload(coll, embedder, *, owner: str, file_id: str, filename: str, d
     stored for this (file_id, owner) is deleted before the exception propagates.
     """
     if rag is None:
-        import mongodb_rag as rag          # imported late: it pulls in PyTorch, which the web app loads lazily
+        import mongodb_rag as rag          # imported late: it pulls in LangChain, which the web app loads lazily
 
     def report(pct: float):
         if progress:

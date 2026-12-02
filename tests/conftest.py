@@ -1,12 +1,4 @@
 """Shared fixtures: a real FastAPI app on a temp SQLite file, with a fake Gemini client."""
-import sys
-import types as _types
-
-if "sentence_transformers" not in sys.modules:       # tests use fake embedders; never load PyTorch
-    _st = _types.ModuleType("sentence_transformers")
-    _st.SentenceTransformer = type("SentenceTransformer", (), {})
-    sys.modules["sentence_transformers"] = _st
-
 import json
 from types import SimpleNamespace
 

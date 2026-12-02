@@ -14,7 +14,7 @@ FROM python:3.11-slim AS app
 ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    HF_HOME=/opt/hf \
+    FASTEMBED_CACHE_DIR=/opt/fastembed \
     PATH="/app/.venv/bin:$PATH" \
     DATABASE_PATH=/data/app.db \
     COOKIE_SECURE=1
@@ -22,12 +22,12 @@ ENV PYTHONUNBUFFERED=1 \
 RUN pip install --no-cache-dir uv
 WORKDIR /app
 
-# Dependencies first (cached unless pyproject.toml / uv.lock change). Linux gets CPU-only PyTorch.
+# Dependencies first (cached unless pyproject.toml / uv.lock change).
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-# Bake the embedding model into the image so start-up never downloads anything.
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
+# Bake the embedding model (ONNX, ~90 MB) into the image so start-up never downloads anything.
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2', cache_dir='/opt/fastembed')"
 
 COPY config.py resources.py rag_core.py ./
 COPY tools ./tools
@@ -35,7 +35,7 @@ COPY server ./server
 COPY --from=web /web/dist ./frontend/dist
 
 # SQLite lives on /data: mount a persistent volume there or accounts and history are lost on redeploy.
-RUN useradd --create-home app && mkdir -p /data && chown -R app:app /data /app /opt/hf
+RUN useradd --create-home app && mkdir -p /data && chown -R app:app /data /app /opt/fastembed
 USER app
 VOLUME /data
 EXPOSE 8000

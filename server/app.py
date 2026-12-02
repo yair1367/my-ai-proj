@@ -154,7 +154,7 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None, 
         def worker():
             try:
                 for ev in rc.run_turn(messages, coll, embedder, model=body.model, api_key=key,
-                                      k=settings.retrieval_k, min_score=settings.min_score, max_rounds=8,
+                                      k=settings.retrieval_k, min_score=settings.min_score, max_rounds=15,
                                       enabled_tools=tools.TOOLS, services=services,
                                       doc_owners=["shared", f"user:{user_id}"]):
                     events.put(ev)

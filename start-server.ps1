@@ -43,7 +43,7 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 
 # ---- settings ----
 # Copy values from the Windows user environment into this window if they are not set here already.
-foreach ($name in "GEMINI_API_KEY", "MONGODB_URI", "SECRET_KEY") {
+foreach ($name in "GEMINI_API_KEY", "MONGODB_URI", "SECRET_KEY", "ADMIN_EMAIL", "ADMIN_PASSWORD") {
     if (-not [Environment]::GetEnvironmentVariable($name, "Process")) {
         $value = [Environment]::GetEnvironmentVariable($name, "User")
         if ($value) { Set-Item -Path "Env:$name" -Value $value }
@@ -53,6 +53,9 @@ function Has-Setting([string]$name) {
     if ([Environment]::GetEnvironmentVariable($name, "Process")) { return $true }
     if (Test-Path ".env") { return [bool](Select-String -Path ".env" -Pattern "^\s*$name\s*=\s*\S" -Quiet) }
     return $false
+}
+if (-not (Test-Path ".env") -and -not (Has-Setting "GEMINI_API_KEY")) {
+    Write-Host "Tip: copy .env.example to .env and fill in your keys (.env is git-ignored). On a new machine, copy your real .env here." -ForegroundColor Cyan
 }
 if (-not (Has-Setting "GEMINI_API_KEY")) {
     Write-Host "WARNING: GEMINI_API_KEY is not set - chat will answer with an error until you set it." -ForegroundColor Yellow
@@ -90,8 +93,13 @@ if ($Rebuild -or -not (Test-Path "frontend\dist\index.html")) {
 $firstLine = uv run python -W ignore -m server.admin list-users 2>$null | Select-Object -First 1
 if ("$firstLine" -match "^0 user") {
     Write-Host ""
-    Write-Host "There are no user accounts yet, so nobody can sign in. Create one with:" -ForegroundColor Yellow
-    Write-Host "    uv run python -m server.admin create-user you@example.com" -ForegroundColor Yellow
+    Write-Host "First start: there are no user accounts yet, so one is created automatically when the server starts." -ForegroundColor Yellow
+    if (Has-Setting "ADMIN_EMAIL") {
+        Write-Host "It will use ADMIN_EMAIL / ADMIN_PASSWORD from your settings." -ForegroundColor Yellow
+    } else {
+        Write-Host "It will be admin@localhost with a generated password, printed ONCE in the output below - note it down." -ForegroundColor Yellow
+        Write-Host "(To choose your own, set ADMIN_EMAIL and ADMIN_PASSWORD in .env before starting.)" -ForegroundColor Yellow
+    }
 }
 
 # ---- go ----

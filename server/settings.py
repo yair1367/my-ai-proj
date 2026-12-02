@@ -21,6 +21,9 @@ class Settings:
     gemini_api_key: str | None = field(default=None, repr=False)
     # Database tool (users' own Postgres/Redshift connections)
     secret_key: str | None = field(default=None, repr=False)   # SECRET_KEY: encrypts saved DB passwords
+    # First start on a new machine: the initial account (see server/bootstrap.py). Only used while there are no users.
+    admin_email: str | None = None
+    admin_password: str | None = field(default=None, repr=False)
     db_allowed_hosts: tuple[str, ...] = ()   # DB_ALLOWED_HOSTS: names/IPs/CIDRs allowed even if private
     sql_max_rows: int = 200                  # rows returned to the model per query
     sql_timeout_seconds: int = 30            # statement_timeout for every query
@@ -47,6 +50,8 @@ def load_settings(env=os.environ) -> Settings:
         chat_limit_per_hour=int(env.get("CHAT_LIMIT_PER_HOUR", "30")),
         gemini_api_key=(env.get("GEMINI_API_KEY") or env.get("GOOGLE_API_KEY") or "").strip() or None,
         secret_key=(env.get("SECRET_KEY") or "").strip() or None,
+        admin_email=(env.get("ADMIN_EMAIL") or "").strip() or None,
+        admin_password=env.get("ADMIN_PASSWORD") or None,          # not stripped: spaces may be part of a password
         db_allowed_hosts=tuple(h.strip() for h in env.get("DB_ALLOWED_HOSTS", "").split(",") if h.strip()),
         sql_max_rows=int(env.get("SQL_MAX_ROWS", "200")),
         sql_timeout_seconds=int(env.get("SQL_TIMEOUT_SECONDS", "30")),

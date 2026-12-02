@@ -7,7 +7,7 @@ from typing import Any, Callable
 class ToolContext:
     """Everything a tool may need, built once per user question by the loop."""
     coll: Any                      # MongoDB collection holding the embedded chunks
-    embedder: Any                  # SentenceTransformer used for ingestion and queries
+    embedder: Any                  # embedding model (resources.OnnxEmbedder) used for ingestion and queries
     k: int = 3                     # passages returned per search
     min_score: float = 0.8        # minimum Atlas cosine score
     sources: list = field(default_factory=list)   # passages retrieved this turn (for citations)

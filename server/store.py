@@ -130,6 +130,10 @@ class Store:
         with self._conn() as c:
             return c.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
 
+    def count_users(self) -> int:
+        with self._conn() as c:
+            return c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
     def list_users(self) -> list:
         with self._conn() as c:
             return c.execute("SELECT id, email, created_at FROM users ORDER BY id").fetchall()

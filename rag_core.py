@@ -133,7 +133,7 @@ def _text_of(content) -> str:
 
 # ---------- the agent loop ----------
 def run_turn(messages: list, coll, embedder, *, model: str, api_key: str | None = None,
-             k: int = 5, min_score: float = 0.5, max_rounds: int = 5,
+             k: int = 5, min_score: float = 0.5, max_rounds: int = 15,
              enabled_tools: list | None = None, services=None, doc_owners: list | None = None):
     """Generator that answers the last user message in `messages` (history is updated in place).
 

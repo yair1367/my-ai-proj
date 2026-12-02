@@ -12,6 +12,7 @@ wheels/
 # App data and secrets
 .env
 data/
+.fastembed_cache/
 
 # Front end
 frontend/node_modules/

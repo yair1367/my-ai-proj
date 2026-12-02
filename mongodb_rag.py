@@ -2,12 +2,11 @@ from pymongo import MongoClient
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from glob import glob
-from sentence_transformers import SentenceTransformer
 import os
 from langchain_core.documents import Document
 
 
-from config import MODEL_NAME, DB_NAME, COLL_NAME   # shared with the query side (384 dims)
+from config import DB_NAME, COLL_NAME   # shared with the query side (384 dims)
 
 TEXT_EXT = {".txt", ".md", ".csv", ".json", ".sql", ".py", ".log"}
 
@@ -39,7 +38,7 @@ def chunking(pages: list, overlap = 150, size = 500):
     text_splitter = RecursiveCharacterTextSplitter(chunk_size=size, chunk_overlap=overlap)
     return text_splitter.split_documents(pages)
 
-def embed(chunks: list, model: SentenceTransformer):
+def embed(chunks: list, model):     # model: anything with .encode(list_of_texts, normalize_embeddings=True)
     vectors = model.encode([c.page_content for c in chunks], normalize_embeddings=True)
     docs_to_db = [{"source": c.metadata.get("source") , "page": c.metadata.get("page") ,"text": c.page_content, "embedding": v.tolist()} for c, v in zip(chunks, vectors)]
     return docs_to_db
@@ -65,7 +64,8 @@ if __name__ == "__main__":
     client = MongoClient(uri, serverSelectionTimeoutMS=5000)
     client.admin.command("ping")
     coll = client[DB_NAME][COLL_NAME]
-    model = SentenceTransformer(MODEL_NAME)
+    import resources
+    model = resources.lazy_embedder()        # ONNX Runtime embedder (same model as before, no PyTorch)
 
     for path in paths:
         print(f"--- {path}")

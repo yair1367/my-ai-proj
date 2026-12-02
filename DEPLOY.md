@@ -26,6 +26,7 @@ Because every user spends your key, there is **no public sign-up**: only account
 | `GEMINI_API_KEY` | none | **Required.** Your Gemini API key (`GOOGLE_API_KEY` also works). Without it, chat returns a clear 503 error. |
 | `MONGODB_URI` | none | Atlas connection string (document search). Required for search to work. |
 | `CHAT_LIMIT_PER_HOUR` | `30` | Max chat messages per user per hour (protects your Gemini quota). |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | empty | The first account, created automatically on the first start **only while there are no users**. Password 10-200 characters. If left empty, the first start creates `admin@localhost` with a random password printed once in the server output. See "First start on a new machine". |
 | `SECRET_KEY` | dev: auto-generated `secret.key` next to the SQLite file | **Set this in production** (a long random string, kept as a secret and never changed). It encrypts saved database passwords; if it changes they must be re-entered. Generate one: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `DB_ALLOWED_HOSTS` | empty | Comma-separated host names / IPs / CIDRs that users may connect to even though they are private (e.g. `10.20.0.0/16,db.internal`). By default only public hosts are allowed. |
 | `SQL_MAX_ROWS` / `SQL_TIMEOUT_SECONDS` | `200` / `30` | Rows returned to the model per query, and the statement timeout. |
@@ -52,7 +53,7 @@ Ingest documents once (separate from the app): `uv run python mongodb_rag.py`, w
 cd frontend; npm ci; npm run build; cd ..
 uv run uvicorn server.asgi:app --port 8000
 ```
-Create your first account (see "User accounts" below), open http://localhost:8000 and sign in. Make sure `GEMINI_API_KEY` and `MONGODB_URI` are set in the terminal that starts the server (or in a `.env` file). **Settings** only lets users pick the model id; nobody enters an API key.
+The very first start creates your first account automatically (see "First start on a new machine" below). Open http://localhost:8000 and sign in. Make sure `GEMINI_API_KEY` and `MONGODB_URI` are set in the terminal that starts the server (or in a `.env` file). **Settings** only lets users pick the model id; nobody enters an API key.
 
 **Option B - front-end development with hot reload:**
 ```powershell
@@ -69,7 +70,7 @@ Tests: `uv run pytest`.
 docker build -t document-chat .
 docker run -p 8000:8000 -v chatdata:/data -e GEMINI_API_KEY="..." -e MONGODB_URI="..." -e COOKIE_SECURE=0 document-chat
 ```
-`COOKIE_SECURE=0` is only for trying it on plain `http://localhost`; the image defaults to `1` (HTTPS). The image bakes in the embedding model and uses CPU-only PyTorch.
+`COOKIE_SECURE=0` is only for trying it on plain `http://localhost`; the image defaults to `1` (HTTPS). The image bakes in the embedding model (ONNX Runtime, no PyTorch) under `/opt/fastembed` (`FASTEMBED_CACHE_DIR`). Outside Docker the model (~90 MB) is downloaded once on first use into `.fastembed_cache/` next to the project.
 > This Dockerfile has not been built in the environment where it was written (no Docker there). Do a first local build before relying on it.
 
 ## Deploy (Render / Railway / Fly.io)
@@ -79,11 +80,11 @@ All three build the `Dockerfile` as-is. In every case:
 1. **Environment variables (set as secrets):** `GEMINI_API_KEY`, `MONGODB_URI`, `SECRET_KEY`. Leave `COOKIE_SECURE=1` and `DATABASE_PATH=/data/app.db`.
 2. **Persistent disk/volume mounted at `/data`** (otherwise users and history vanish on every redeploy).
 3. **Run exactly one instance** - SQLite is a single-writer file.
-4. **Memory: at least 2 GB RAM.** PyTorch plus the embedding model do not fit in tiny/free 512 MB instances.
+4. **Memory: about 1 GB RAM is a safe starting point** (estimate, not yet measured on a host; the ONNX embedding model is small, but tiny 512 MB instances may still be tight).
 5. **Atlas Network Access:** allow the host's outbound IPs (Render and Fly can provide static outbound IPs; the quick-and-less-safe option is `0.0.0.0/0` with a strong database password).
 6. Health check path: `/api/health`.
 
-- **Render:** New Web Service -> your repo -> Runtime *Docker* -> add a *Disk* with mount path `/data` -> set env vars -> instance type with >= 2 GB.
+- **Render:** New Web Service -> your repo -> Runtime *Docker* -> add a *Disk* with mount path `/data` -> set env vars -> instance type with ~1 GB or more.
 - **Railway:** New project from repo (Dockerfile detected) -> add a *Volume* mounted at `/data` -> set variables.
 - **Fly.io:** `fly launch` (use the Dockerfile) -> `fly volumes create data --size 1` -> mount it at `/data` in `fly.toml` -> `fly secrets set GEMINI_API_KEY=... MONGODB_URI=... SECRET_KEY=...` -> keep one machine.
 
@@ -109,6 +110,39 @@ data you are allowed to share with it. Database contents can contain text aimed 
 
 Not covered by automated tests here: a real PostgreSQL/Redshift server (the driver is faked in tests). Try it once with a
 read-only role on a real database before relying on it. Redshift notes: it uses the PostgreSQL protocol (default port 5439).
+
+## First start on a new machine
+
+Nothing to do by hand. When the server starts and the `users` table is empty (a new machine, or a brand-new volume on a host), it
+creates the first account for you:
+
+| What you set | What happens on that first start |
+|---|---|
+| `ADMIN_EMAIL` and `ADMIN_PASSWORD` | That account is created. The password is never printed. |
+| Only `ADMIN_EMAIL` | That email gets a random password, printed once in the server output. |
+| Only `ADMIN_PASSWORD` | `admin@localhost` gets that password. |
+| Neither | `admin@localhost` gets a random password, printed once in the server output (look for the "FIRST START" box). |
+
+It happens **only while there are no users**, so restarts and redeploys never create, change or reset an account. (If you ever delete
+every user, the next start creates the first account again.) Nothing about the account is special: it is a normal user, and you add the
+others with the commands below. Change a generated password later with
+`uv run python -m server.admin reset-password admin@localhost`.
+
+**Bringing the other settings along.** All settings are ordinary environment variables, and the app reads a `.env` file in the project
+folder. `.env.example` lists every variable with comments:
+
+```powershell
+copy .env.example .env
+```
+
+Fill in `GEMINI_API_KEY`, `MONGODB_URI`, `SECRET_KEY` and, optionally, `ADMIN_EMAIL` / `ADMIN_PASSWORD`. `.env` is git-ignored and is never
+committed, so on a new machine you copy your real `.env` over yourself (from a password manager, for example) and run
+`.\start-server.ps1`. On a host such as Railway or Render, set the same names as the service's variables; the platform stores them as
+secrets, so nothing is copied by hand. Keep `SECRET_KEY` the same on every machine that shares a database file, or saved database
+passwords cannot be decrypted. Values that are already set in the environment win over `.env`.
+
+> The first account is created from the server's own database file, so a new machine gets a **new, separate user list**: accounts,
+> chat history and saved connections in `data/app.db` on one machine do not appear on another.
 
 ## User accounts (created only by you)
 
