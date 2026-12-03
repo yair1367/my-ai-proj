@@ -85,8 +85,25 @@ All three build the `Dockerfile` as-is. In every case:
 6. Health check path: `/api/health`.
 
 - **Render:** New Web Service -> your repo -> Runtime *Docker* -> add a *Disk* with mount path `/data` -> set env vars -> instance type with ~1 GB or more.
-- **Railway:** New project from repo (Dockerfile detected) -> add a *Volume* mounted at `/data` -> set variables.
+- **Railway:** see the steps below.
 - **Fly.io:** `fly launch` (use the Dockerfile) -> `fly volumes create data --size 1` -> mount it at `/data` in `fly.toml` -> `fly secrets set GEMINI_API_KEY=... MONGODB_URI=... SECRET_KEY=...` -> keep one machine.
+
+### Railway, step by step
+
+`railway.toml` in the repo already sets the Dockerfile build and the `/api/health` check. The image has not been built locally, so the first
+Railway build is its first real test: read the build log if it fails.
+
+1. railway.com -> **New project -> Deploy from GitHub repo** -> pick this repo (authorize the Railway GitHub app for it).
+2. Service **Variables**:
+   - `GEMINI_API_KEY`, `MONGODB_URI`, `SECRET_KEY` (a long random string; keep it forever, it encrypts saved database passwords)
+   - `ADMIN_EMAIL`, `ADMIN_PASSWORD` (10-200 characters; used only while there are no users; delete `ADMIN_PASSWORD` after the first login)
+   - `RAILWAY_RUN_UID=0` (Railway mounts volumes as root, so the app must run as root to write the SQLite file)
+   - leave `COOKIE_SECURE`, `DATABASE_PATH` and `FASTEMBED_CACHE_DIR` as the image sets them
+3. **Volume:** add one, mount path `/data`.
+4. **Networking -> Generate domain** (HTTPS). Keep a single replica.
+5. **Atlas -> Network Access:** Railway's outbound IP is not fixed. Allow `0.0.0.0/0` (use a strong database user password) or use Railway's static outbound IP and allow only that.
+6. Open the domain, sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`, ask a document question, upload a small file and ask about it.
+7. Create more users from the Railway service shell (same volume): `python -m server.admin create-user person@example.com`.
 
 ## The database (SQL) tool
 

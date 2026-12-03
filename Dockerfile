@@ -29,15 +29,16 @@ RUN uv sync --frozen --no-dev --no-install-project
 # Bake the embedding model (ONNX, ~90 MB) into the image so start-up never downloads anything.
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2', cache_dir='/opt/fastembed')"
 
-COPY config.py resources.py rag_core.py ./
+COPY config.py resources.py rag_core.py mongodb_rag.py ./
 COPY tools ./tools
 COPY server ./server
 COPY --from=web /web/dist ./frontend/dist
 
-# SQLite lives on /data: mount a persistent volume there or accounts and history are lost on redeploy.
+# SQLite lives on /data: attach a persistent volume there (docker run -v ..., or a Railway/Render/Fly volume) or accounts
+# and history are lost on redeploy. No VOLUME instruction on purpose: Railway does not support it.
+# On Railway, set RAILWAY_RUN_UID=0 so the app can write to the root-owned volume.
 RUN useradd --create-home app && mkdir -p /data && chown -R app:app /data /app /opt/fastembed
 USER app
-VOLUME /data
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
