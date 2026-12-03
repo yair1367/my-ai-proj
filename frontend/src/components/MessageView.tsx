@@ -49,11 +49,6 @@ export default function MessageView({ m, onDecide }: Props) {
   const isAssistant = m.role === "assistant";
   return (
     <article className={`msg ${m.role}${m.error ? " failed" : ""}`}>
-      <div className="who">
-        {isAssistant ? "Assistant" : "You"}
-        {isAssistant && m.model ? <span className="chip">{m.model}</span> : null}
-      </div>
-
       {isAssistant && m.steps && m.steps.length > 0 && (
         <details className="steps" open={m.pending}>
           <summary>
@@ -102,6 +97,8 @@ export default function MessageView({ m, onDecide }: Props) {
           </ol>
         </details>
       )}
+
+      {isAssistant && m.model && !m.pending && <div className="model-note">{m.model}</div>}
     </article>
   );
 }

@@ -37,6 +37,25 @@ export default function Chat({ email, onLogout }: Props) {
   const [notice, setNotice] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     api
@@ -128,6 +147,7 @@ export default function Chat({ email, onLogout }: Props) {
     if (!text || busy) return;
     setNotice("");
     setInput("");
+    if (inputRef.current) inputRef.current.style.height = "auto";
     setBusy(true);
     const replyId = uid();
     setMessages((prev) => [
@@ -191,61 +211,132 @@ export default function Chat({ email, onLogout }: Props) {
     onLogout();
   }
 
+  function openFrom(menuAction: () => void) {
+    setMenuOpen(false);
+    menuAction();
+  }
+
+  function fillInput(text: string) {
+    setInput(text);
+    inputRef.current?.focus();
+  }
+
+  const composer = (
+    <div className="composer">
+      <textarea
+        ref={inputRef}
+        value={input}
+        onChange={(e) => {
+          setInput(e.target.value);
+          e.target.style.height = "auto";
+          e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`;
+        }}
+        onKeyDown={onKeyDown}
+        placeholder="Ask anything"
+        rows={1}
+        maxLength={8000}
+        aria-label="Message"
+      />
+      {busy ? (
+        <button className="send stop" onClick={() => abortRef.current?.abort()} aria-label="Stop">
+          ■
+        </button>
+      ) : (
+        <button className="send" onClick={() => void send()} disabled={!input.trim()} aria-label="Send">
+          ↑
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="app">
       <header className="topbar">
-        <strong>Chat with your documents</strong>
+        <span className="brand">Document chat</span>
         <span className="spacer" />
-        <span className="muted who-email">{email}</span>
-        <button onClick={() => setFilesOpen(true)}>Files</button>
-        <button onClick={() => setDbOpen(true)}>Databases</button>
-        <button onClick={() => setSettingsOpen(true)}>Settings</button>
-        <a className="button" href="/api/history.md" download="chat-history.md">
-          Download history (.md)
-        </a>
-        <button onClick={clearHistory} disabled={busy || messages.length === 0}>
-          Clear history
-        </button>
-        <button onClick={logout}>Sign out</button>
+        <div className="menu" ref={menuRef}>
+          <button
+            className="iconbtn"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label="Menu"
+          >
+            ☰
+          </button>
+          {menuOpen && (
+            <div className="menu-pop" role="menu">
+              <div className="menu-email muted small">{email}</div>
+              <button role="menuitem" onClick={() => openFrom(() => setFilesOpen(true))}>
+                Files
+              </button>
+              <button role="menuitem" onClick={() => openFrom(() => setDbOpen(true))}>
+                Databases
+              </button>
+              <button role="menuitem" onClick={() => openFrom(() => setSettingsOpen(true))}>
+                Settings
+              </button>
+              <hr />
+              <a role="menuitem" className="button" href="/api/history.md" download="chat-history.md" onClick={() => setMenuOpen(false)}>
+                Download history (.md)
+              </a>
+              <button
+                role="menuitem"
+                disabled={busy || messages.length === 0}
+                onClick={() => openFrom(() => void clearHistory())}
+              >
+                Clear history
+              </button>
+              <hr />
+              <button role="menuitem" onClick={() => openFrom(() => void logout())}>
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
-      <main className="messages" aria-live="polite">
-        {messages.length === 0 && (
-          <div className="empty muted">
-            <p>Ask a question about your documents.</p>
-            <p>The assistant decides when to search them and shows each step it takes.</p>
+      {messages.length === 0 ? (
+        <main className="hero">
+          <h1>What would you like to know?</h1>
+          <div className="suggestions">
+            <button className="pill" onClick={() => fillInput("Summarize my most recent upload")}>
+              Summarize my last upload
+            </button>
+            <button className="pill" onClick={() => fillInput("What databases can you query for me?")}>
+              Query a database
+            </button>
+            <button className="pill" onClick={() => setFilesOpen(true)}>
+              Upload a file
+            </button>
           </div>
-        )}
-        {messages.map((m) => (
-          <MessageView key={m.id} m={m} onDecide={(id, approve) => void decide(id, approve)} />
-        ))}
-        <div ref={endRef} />
-      </main>
-
-      {notice && (
-        <div className="notice" role="alert">
-          {notice}
-        </div>
+          {notice && (
+            <div className="notice" role="alert">
+              {notice}
+            </div>
+          )}
+          {composer}
+        </main>
+      ) : (
+        <>
+          <main className="messages" aria-live="polite">
+            <div className="thread">
+              {messages.map((m) => (
+                <MessageView key={m.id} m={m} onDecide={(id, approve) => void decide(id, approve)} />
+              ))}
+              <div ref={endRef} />
+            </div>
+          </main>
+          <footer className="dock">
+            {notice && (
+              <div className="notice" role="alert">
+                {notice}
+              </div>
+            )}
+            {composer}
+          </footer>
+        </>
       )}
-
-      <footer className="composer">
-        <textarea
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Ask a question…  (Enter to send, Shift+Enter for a new line)"
-          rows={2}
-          maxLength={8000}
-          aria-label="Message"
-        />
-        {busy ? (
-          <button onClick={() => abortRef.current?.abort()}>Stop</button>
-        ) : (
-          <button className="primary" onClick={() => void send()} disabled={!input.trim()}>
-            Send
-          </button>
-        )}
-      </footer>
 
       {filesOpen && <FilesDialog onClose={() => setFilesOpen(false)} />}
       {dbOpen && <ConnectionsDialog onClose={() => setDbOpen(false)} />}
